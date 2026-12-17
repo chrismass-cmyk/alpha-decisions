@@ -107,6 +107,10 @@ textarea{font:400 15.5px/1.5 var(--font);width:100%;min-height:74px;padding:11px
   var S = {};
   try { S = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e){ S = {}; }
   var onlyLeft = false, cards = {}, groups = [], gmap = {};
+  var HAS_SHORT = DATA.some(function(d){ return d.m === 1; }) && DATA.some(function(d){ return d.m === 0; });
+  var shortOnly = HAS_SHORT;
+  function inView(d){ return !shortOnly || d.m === 1; }
+  function VIEW(){ return DATA.filter(inView); }
   var CH = ['keep', 'note', 'remove', 'alt'];
   var LABEL = {keep: 'Keep', note: 'Keep with a note', remove: 'Remove', alt: 'Alternative'};
   var DONE = {keep: 'Kept', note: 'Kept with a note', remove: 'Removed', alt: 'Alternative written'};
@@ -124,12 +128,12 @@ textarea{font:400 15.5px/1.5 var(--font);width:100%;min-height:74px;padding:11px
   function exRow(kind, label, text){ var r = el('div', 'exrow'); r.appendChild(el('span', 'mark ' + kind, label)); r.appendChild(el('span', '', text)); return r; }
   var sections = document.getElementById('sections'), chips = document.getElementById('groups');
   function section(name, list, isQ){
-    var g = {name: name, rows: list, isQ: isQ};
+    var g = {name: name, rows: list, isQ: isQ}; g.sec = null;
     var sec = el('div', 'gsec'), head = el('div', 'ghead'), right = el('div', 'bar');
     g.count = el('span', 'soft', ''); right.appendChild(g.count);
     if (!isQ) {
       var all = el('button', 'chip', 'Keep every rule left in this group'); all.setAttribute('type', 'button');
-      all.addEventListener('click', function(){ list.forEach(function(d){ if (!S[d.n]) S[d.n] = {c: 'keep', note: ''}; }); save(); });
+      all.addEventListener('click', function(){ list.filter(inView).forEach(function(d){ if (!S[d.n]) S[d.n] = {c: 'keep', note: ''}; }); save(); });
       right.appendChild(all);
     }
     head.appendChild(el('h2', '', name)); head.appendChild(right); sec.appendChild(head);
@@ -156,7 +160,7 @@ textarea{font:400 15.5px/1.5 var(--font);width:100%;min-height:74px;padding:11px
       cards[d.n] = {card: card, btns: btns, note: note, state: state, isQ: isQ};
       sec.appendChild(card);
     });
-    sections.appendChild(sec);
+    sections.appendChild(sec); g.sec = sec;
     var chip = el('button', 'chip', name); chip.setAttribute('type', 'button');
     chip.addEventListener('click', function(){ if (sec.scrollIntoView) sec.scrollIntoView({behavior: 'smooth', block: 'start'}); });
     g.chip = chip; chips.appendChild(chip); groups.push(g);
@@ -168,7 +172,7 @@ textarea{font:400 15.5px/1.5 var(--font);width:100%;min-height:74px;padding:11px
   function short(s){ return s.length > 110 ? s.slice(0, 107) + '...' : s; }
   function sort(){
     var by = {remove: [], alt: [], note: [], keep: [], none: []};
-    DATA.forEach(function(d){ var a = S[d.n]; by[a && by[a.c] ? a.c : 'none'].push(d); });
+    VIEW().forEach(function(d){ var a = S[d.n]; by[a && by[a.c] ? a.c : 'none'].push(d); });
     return by;
   }
   function qLines(){
@@ -177,8 +181,8 @@ textarea{font:400 15.5px/1.5 var(--font);width:100%;min-height:74px;padding:11px
     return L;
   }
   function writeAnswers(){
-    var by = sort(), done = DATA.length - by.none.length, L = [];
-    L.push('Alpha rules review. Answered ' + done + ' of ' + DATA.length + ': keep ' + by.keep.length + ', keep with a note ' + by.note.length + ', remove ' + by.remove.length + ', alternative ' + by.alt.length + '.');
+    var by = sort(), total = VIEW().length, done = total - by.none.length, L = [];
+    L.push('Alpha rules review. Answered ' + done + ' of ' + total + ': keep ' + by.keep.length + ', keep with a note ' + by.note.length + ', remove ' + by.remove.length + ', alternative ' + by.alt.length + '.');
     if (QS.length) { L.push(''); L.push('QUESTIONS'); qLines().forEach(function(x){ L.push(x); }); }
     [['remove', 'REMOVE', 'Note'], ['alt', 'ALTERNATIVE', 'Use instead'], ['note', 'KEEP WITH A NOTE', 'Note']].forEach(function(p){
       L.push(''); L.push(p[1] + ' (' + by[p[0]].length + ')');
@@ -187,19 +191,20 @@ textarea{font:400 15.5px/1.5 var(--font);width:100%;min-height:74px;padding:11px
     L.push(''); L.push('KEEP (' + by.keep.length + ')'); if (by.keep.length) L.push(by.keep.map(function(d){ return d.n; }).join(', '));
     L.push(''); L.push('NOT ANSWERED (' + by.none.length + ')'); if (by.none.length) L.push(by.none.map(function(d){ return d.n; }).join(', '));
     document.getElementById('answers').value = L.join('\n');
-    return {done: done, by: by};
+    return {done: done, by: by, total: total};
   }
   function refresh(){
-    var r = writeAnswers(), pct = Math.round(100 * r.done / DATA.length);
-    document.getElementById('plabel').textContent = r.done + ' of ' + DATA.length + ' answered';
-    document.getElementById('quip').textContent = r.done === DATA.length ? 'All done. Send your answers.' : pct >= 75 ? 'Almost there.' : pct >= 50 ? 'Past halfway.' : pct >= 25 ? 'A quarter done.' : '';
+    var r = writeAnswers(), pct = Math.round(100 * r.done / r.total);
+    document.getElementById('plabel').textContent = r.done + ' of ' + r.total + ' answered';
+    document.getElementById('quip').textContent = r.done === r.total ? 'All done. Send your answers.' : pct >= 75 ? 'Almost there.' : pct >= 50 ? 'Past halfway.' : pct >= 25 ? 'A quarter done.' : '';
     document.getElementById('pfill').style.width = pct + '%';
     document.getElementById('tally').textContent = 'Keep ' + r.by.keep.length + '. Keep with a note ' + r.by.note.length + '. Remove ' + r.by.remove.length + '. Alternative ' + r.by.alt.length + '. Left ' + r.by.none.length + '.';
     groups.forEach(function(g){
-      var n = g.rows.filter(function(d){ return S[d.n]; }).length, left = g.rows.length - n;
-      g.count.textContent = n + ' of ' + g.rows.length + ' answered';
+      var vis = g.isQ ? g.rows : g.rows.filter(inView), n = vis.filter(function(d){ return S[d.n]; }).length, left = vis.length - n;
+      g.count.textContent = n + ' of ' + vis.length + ' answered';
+      g.sec.className = 'gsec' + (vis.length ? '' : ' hide');
       g.chip.textContent = g.name + (left ? ' (' + left + ' left)' : ' (done)');
-      g.chip.className = 'chip' + (left ? '' : ' full');
+      g.chip.className = 'chip' + (left ? '' : ' full') + (vis.length ? '' : ' hide');
     });
     ITEMS.forEach(function(d){
       var a = S[d.n], c = cards[d.n], k = a ? a.c : '';
@@ -209,7 +214,7 @@ textarea{font:400 15.5px/1.5 var(--font);width:100%;min-height:74px;padding:11px
         c.state.className = a ? 'state keep' : 'state hide'; c.state.textContent = a ? 'Answered' : '';
         c.note.className = a ? '' : 'hide'; c.note.setAttribute('placeholder', 'Anything to add? You can leave this blank.');
       } else {
-        c.card.className = 'card' + (a ? ' s-' + k : '') + (onlyLeft && a ? ' hide' : '');
+        c.card.className = 'card' + (a ? ' s-' + k : '') + ((onlyLeft && a) || !inView(d) ? ' hide' : '');
         c.state.className = a ? 'state ' + k : 'state hide'; c.state.textContent = a ? DONE[k] : '';
         var show = !!a && k !== 'keep';
         c.note.className = show ? '' : 'hide'; if (show) c.note.setAttribute('placeholder', HINT[k]);
@@ -234,6 +239,15 @@ textarea{font:400 15.5px/1.5 var(--font);width:100%;min-height:74px;padding:11px
     L.push('KEEP: ' + by.keep.map(function(d){ return d.n; }).join(', '));
     window.location.href = 'mailto:?subject=' + encodeURIComponent('Alpha rules: my answers') + '&body=' + encodeURIComponent(L.join('\n'));
   });
+  var vb = document.getElementById('viewbtn');
+  if (vb) {
+    if (!HAS_SHORT) { vb.className = 'hide'; }
+    else {
+      var nShort = DATA.filter(function(d){ return d.m === 1; }).length;
+      var lab = function(){ vb.textContent = shortOnly ? 'Show all ' + DATA.length + ' rules' : 'Show only the ' + nShort + ' that need MacKenzie'; vb.setAttribute('aria-pressed', shortOnly ? 'false' : 'true'); };
+      vb.addEventListener('click', function(){ shortOnly = !shortOnly; lab(); refresh(); }); lab();
+    }
+  }
   refresh();
 })();
 </script></body></html>
